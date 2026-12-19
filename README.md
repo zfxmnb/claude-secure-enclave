@@ -4,7 +4,7 @@ A reusable container environment for running AI coding agents with a consistent 
 
 This is a Docker container, not a virtual machine or a security boundary against a malicious root process. Review the [security limitations](#security-and-limitations) before granting an agent access to sensitive files or credentials.
 
-**Image:** `zfxmnb/claude-secure-enclave:latest` · **Architecture:** `linux/amd64` · [中文说明](README.zh-CN.md)
+**Image:** `zfxmnb/claude-secure-enclave:latest` · **Architectures:** `linux/amd64`, `linux/arm64` · [中文说明](README.zh-CN.md)
 
 ## Quick start
 
@@ -105,7 +105,7 @@ Optional proxy and SSH configuration uses `$env:PROXY_URI`, `$env:SSH_ENABLED = 
 
 ### Synology DSM / Container Manager
 
-Use an **x86-64 NAS** with DSM Container Manager and a working `/dev/net/tun`. The image does not currently support ARM NAS devices. Availability of TUN and `NET_ADMIN` depends on the NAS kernel and configuration; do not enable privileged mode as a substitute.
+Use an **x86-64 or ARM64 NAS** with DSM Container Manager and a working `/dev/net/tun`. 32-bit ARM (`armv7`/`armhf`) NAS devices are not supported. Availability of TUN and `NET_ADMIN` depends on the NAS kernel and configuration; do not enable privileged mode as a substitute.
 
 1. Create `/volume1/docker/claude-enclave/home` and `/volume1/docker/claude-enclave/shared` using File Station or an administrator account.
 2. In Container Manager, create a **Project** and load or paste [examples/synology-compose.yaml](examples/synology-compose.yaml). Adjust the volume paths and port binding for your NAS.
@@ -150,13 +150,13 @@ The example uses bind mounts for both `/root` and `/root/shared`, so those NAS p
 
 ## Build and publish
 
-On Linux/WSL, install Go 1.24+, curl, Bash, unzip, gzip, tar, and `sha256sum`, then run:
+On Linux/WSL, install Go 1.24+, curl, awk, unzip, gzip, tar, and `sha256sum`, then run:
 
 ```sh
 sh scripts/fetch-assets.sh
 docker build -t zfxmnb/claude-secure-enclave:local .
 ```
 
-The script builds the URI parser and downloads official, version-pinned Xray, Claude Code, and VS Code CLI binaries. It verifies Xray, VS Code CLI, and Geo data checksums. Geo data uses the current official release. Generated `assets/` files and `.env` are excluded from Git.
+The script builds the URI parser and downloads official, version-pinned Xray, Claude Code, and VS Code CLI binaries for the host architecture (`linux/amd64` or `linux/arm64`) by default; pass `PLATFORMS=linux/amd64,linux/arm64` to prepare both for multi-arch Buildx builds. It verifies Xray, Claude Code, VS Code CLI, and Geo data checksums. Geo data uses the current official release. Generated `assets/` files and `.env` are excluded from Git.
 
 GitHub Actions publishes `latest` and the Git tag to Docker Hub when a `v*` tag is pushed, and can also run manually. Configure repository Actions secrets `DOCKER_USERNAME` (`zfxmnb`) and `DOCKER_PASSWORD` (a Docker Hub access token with `read/write/delete` scope, as required by the description-sync action). The workflow is in [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml). Review source, dependencies, licenses, and image contents before creating a release tag.

@@ -1,5 +1,6 @@
 ARG BASE_IMAGE=debian:bookworm-slim
 FROM ${BASE_IMAGE}
+ARG TARGETARCH=amd64
 ARG INSTALL_OS_DEPS=1
 RUN if [ "$INSTALL_OS_DEPS" = 1 ]; then \
       export DEBIAN_FRONTEND=noninteractive; apt-get update; \
@@ -7,10 +8,10 @@ RUN if [ "$INSTALL_OS_DEPS" = 1 ]; then \
       sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen; locale-gen en_US.UTF-8; \
       rm -rf /var/lib/apt/lists/*; \
     fi
-COPY assets/xray /usr/local/bin/xray
-COPY assets/uri-parser /usr/local/bin/uri-parser
-COPY assets/claude /usr/local/bin/claude
-COPY assets/code /usr/local/bin/code
+COPY assets/${TARGETARCH}/xray /usr/local/bin/xray
+COPY assets/${TARGETARCH}/uri-parser /usr/local/bin/uri-parser
+COPY assets/${TARGETARCH}/claude /usr/local/bin/claude
+COPY assets/${TARGETARCH}/code /usr/local/bin/code
 COPY assets/geosite.dat assets/geoip.dat /usr/local/share/xray/
 COPY scripts/entrypoint.sh /usr/local/bin/uri-entrypoint
 COPY scripts/update-geodata.sh /usr/local/bin/update-geodata

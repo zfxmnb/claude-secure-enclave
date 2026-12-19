@@ -4,7 +4,7 @@
 
 一个用于隔离 AI 编程 Agent 运行环境的 Debian 容器，旨在提供稳定、便于复用并具有安全控制的 Agent 工作环境：集成 Claude Code、Xray、VS Code CLI 和 OpenSSH Server，并提供可选的代理分流、SSH 公钥登录和带密码的 VS Code 网页入口。镜像不会包含你的 API 密钥、代理链接、SSH 私钥或用户目录。
 
-镜像：`zfxmnb/claude-secure-enclave:latest`。当前构建支持 **linux/amd64**；它是容器，不是虚拟机，也不应视为抵御容器内恶意 root 程序的安全边界。
+镜像：`zfxmnb/claude-secure-enclave:latest`。当前构建支持 **linux/amd64** 和 **linux/arm64**；它是容器，不是虚拟机，也不应视为抵御容器内恶意 root 程序的安全边界。
 
 ## 快速启动：Windows PowerShell
 
@@ -112,7 +112,7 @@ ssh -p 2222 root@127.0.0.1
 
 ## 群晖 DSM / Container Manager
 
-需要 **x86-64** 架构的群晖设备、Container Manager 和可用的 `/dev/net/tun`；目前镜像不支持 ARM 群晖。TUN 和 `NET_ADMIN` 能力取决于 NAS 内核及配置，请勿用特权模式替代。
+需要 **x86-64 或 ARM64** 架构的群晖设备、Container Manager 和可用的 `/dev/net/tun`；目前镜像不支持 32 位 ARM（`armv7`/`armhf`）群晖。TUN 和 `NET_ADMIN` 能力取决于 NAS 内核及配置，请勿用特权模式替代。
 
 1. 在 NAS 上创建 `/volume1/docker/claude-enclave/home` 和 `/volume1/docker/claude-enclave/shared`。
 2. 在 Container Manager 中创建项目，导入或粘贴 [群晖 Compose 示例](examples/synology-compose.yaml)，并按 NAS 的实际路径和端口修改。
@@ -123,13 +123,13 @@ ssh -p 2222 root@127.0.0.1
 
 ## 从源码构建
 
-本目录的 `src/` 是 URI 解析器源码；`scripts/fetch-assets.sh` 从官方来源获取 Claude Code、VS Code CLI、Xray 及规则数据，并在 Linux/WSL 使用 Go 编译解析器。需要 `go`、`curl`、`bash`、`unzip`、`gzip`、`tar` 和 `sha256sum`。下载程序和规则会占用较多磁盘空间，构建仅支持 amd64：
+本目录的 `src/` 是 URI 解析器源码；`scripts/fetch-assets.sh` 从官方来源获取 Claude Code、VS Code CLI、Xray 及规则数据，并在 Linux/WSL 使用 Go 编译解析器。需要 `go`、`curl`、`awk`、`unzip`、`gzip`、`tar` 和 `sha256sum`。默认仅准备当前宿主机架构（`linux/amd64` 或 `linux/arm64`）的二进制；如需多架构 Buildx 构建，可设置 `PLATFORMS=linux/amd64,linux/arm64`：
 
 ```sh
 sh scripts/fetch-assets.sh
 docker build -t zfxmnb/claude-secure-enclave:local .
 ```
 
-脚本固定 Claude Code、Xray 与 VS Code CLI 的版本，并校验 Xray、VS Code 下载包和 Geo 数据校验值。Geo 数据取最新发布版。`assets/` 为构建产物，不应提交源码仓库；要更新组件版本，需同步更新版本及对应 VS Code SHA-256。Docker 构建环境需要能访问 Debian 软件源。生产发布前请审查依赖版本、软件许可与镜像层是否包含敏感信息。
+脚本固定 Claude Code、Xray 与 VS Code CLI 的版本，并校验 Xray、Claude Code、VS Code 下载包和 Geo 数据校验值。Geo 数据取最新发布版。`assets/` 为构建产物，不应提交源码仓库；要更新组件版本，需同步更新版本及对应平台（`amd64`/`arm64`）的 VS Code SHA-256。Docker 构建环境需要能访问 Debian 软件源。生产发布前请审查依赖版本、软件许可与镜像层是否包含敏感信息。
 
 GitHub Actions 在推送 `v*` 标签时发布 `latest` 和对应标签，也可手动触发。请在仓库 Actions secrets 中设置 `DOCKER_USERNAME`（`zfxmnb`）及 `DOCKER_PASSWORD`（具有 `read/write/delete` 权限的 Docker Hub Access Token，仓库说明同步组件需要这些权限）。工作流位于 [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml)。

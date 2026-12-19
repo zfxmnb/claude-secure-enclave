@@ -1,9 +1,8 @@
-# DSM Container Manager project for an x86-64 NAS with /dev/net/tun.
+# DSM Container Manager project for an x86-64 or ARM64 NAS with /dev/net/tun.
 # Store real values in protected project environment settings or a .env file.
 services:
   enclave:
     image: zfxmnb/claude-secure-enclave:latest
-    platform: linux/amd64
     container_name: claude-secure-enclave
     restart: unless-stopped
     cap_add:

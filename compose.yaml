@@ -1,7 +1,6 @@
 services:
   enclave:
     image: zfxmnb/claude-secure-enclave:latest
-    platform: linux/amd64
     container_name: claude-secure-enclave
     restart: unless-stopped
     cap_add:

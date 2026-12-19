@@ -75,3 +75,4 @@ jobs:
           repository: zfxmnb/claude-secure-enclave
           short-description: Isolated container runtime for AI coding agents
           readme-filepath: ./README.md
+          enable-url-completion: true

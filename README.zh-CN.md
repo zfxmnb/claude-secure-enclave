@@ -132,4 +132,4 @@ docker build -t zfxmnb/claude-secure-enclave:local .
 
 脚本固定 Claude Code、Xray 与 VS Code CLI 的版本，并校验 Xray、VS Code 下载包和 Geo 数据校验值。Geo 数据取最新发布版。`assets/` 为构建产物，不应提交源码仓库；要更新组件版本，需同步更新版本及对应 VS Code SHA-256。Docker 构建环境需要能访问 Debian 软件源。生产发布前请审查依赖版本、软件许可与镜像层是否包含敏感信息。
 
-GitHub Actions 在推送 `v*` 标签时发布 `latest` 和对应标签，也可手动触发。请在仓库 Actions secrets 中设置 `DOCKER_USERNAME`（`zfxmnb`）及 `DOCKER_PASSWORD`（具有推送和更新仓库说明权限的 Docker Hub Access Token）。工作流位于 [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml)。
+GitHub Actions 在推送 `v*` 标签时发布 `latest` 和对应标签，也可手动触发。请在仓库 Actions secrets 中设置 `DOCKER_USERNAME`（`zfxmnb`）及 `DOCKER_PASSWORD`（具有 `read/write/delete` 权限的 Docker Hub Access Token，仓库说明同步组件需要这些权限）。工作流位于 [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml)。

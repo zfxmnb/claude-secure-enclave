@@ -1,0 +1,38 @@
+# DSM Container Manager project for an x86-64 NAS with /dev/net/tun.
+# Store real values in protected project environment settings or a .env file.
+services:
+  enclave:
+    image: zfxmnb/claude-secure-enclave:latest
+    platform: linux/amd64
+    container_name: claude-secure-enclave
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ports:
+      # Web on the LAN; restrict access with the DSM firewall.
+      - "${VSCODE_BIND_ADDRESS:-0.0.0.0}:${VSCODE_HOST_PORT:-8080}:8080"
+      # SSH is disabled by default and this port is loopback-only.
+      - "${SSH_BIND_ADDRESS:-127.0.0.1}:${SSH_HOST_PORT:-2222}:22"
+    environment:
+      TZ: ${TZ:-America/Los_Angeles}
+      LANG: ${LANG:-en_US.UTF-8}
+      VSCODE_WEB_MODE: internal
+      VSCODE_PASSWORD: ${VSCODE_PASSWORD:?Set VSCODE_PASSWORD before starting}
+      PROXY_URI: ${PROXY_URI:-}
+      PROXY_BYPASS_DOMAINS: ${PROXY_BYPASS_DOMAINS:-}
+      PROXY_BYPASS_CIDRS: ${PROXY_BYPASS_CIDRS:-}
+      SSH_ENABLED: ${SSH_ENABLED:-0}
+      SSH_AUTHORIZED_KEY: ${SSH_AUTHORIZED_KEY:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
+      ANTHROPIC_AUTH_TOKEN: ${ANTHROPIC_AUTH_TOKEN:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      ANTHROPIC_DEFAULT_OPUS_MODEL: ${ANTHROPIC_DEFAULT_OPUS_MODEL:-}
+      ANTHROPIC_DEFAULT_SONNET_MODEL: ${ANTHROPIC_DEFAULT_SONNET_MODEL:-}
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: ${ANTHROPIC_DEFAULT_HAIKU_MODEL:-}
+      CLAUDE_CODE_SUBAGENT_MODEL: ${CLAUDE_CODE_SUBAGENT_MODEL:-}
+    volumes:
+      - /volume1/docker/claude-enclave/home:/root
+      - /volume1/docker/claude-enclave/shared:/root/shared

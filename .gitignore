@@ -1,0 +1,6 @@
+assets/*
+!assets/.gitkeep
+.env
+*.key
+*.pem
+shared/

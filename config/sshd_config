@@ -1,0 +1,15 @@
+Port 22
+ListenAddress 0.0.0.0
+HostKey /root/.ssh/enclave-hostkeys/ssh_host_ed25519_key
+PidFile /run/sshd-enclave.pid
+AuthorizedKeysFile /run/uri-proxy/authorized_keys
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+UsePAM yes
+AllowTcpForwarding yes
+X11Forwarding no
+MaxAuthTries 4
+Subsystem sftp internal-sftp

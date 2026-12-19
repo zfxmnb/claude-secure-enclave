@@ -1,0 +1,7 @@
+.git
+.env
+shared
+*.key
+*.pem
+resolv-build.conf
+README.md

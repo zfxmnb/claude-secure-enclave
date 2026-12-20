@@ -33,7 +33,33 @@ start_sshd() {
   echo 'SSH enabled with public-key authentication.'
 }
 
+start_mixed_proxy() {
+  if [ -n "${MIXED_PROXY_PORT:-}" ] && [ -n "${HTTP_PROXY_PORT:-}" ] && [ "$MIXED_PROXY_PORT" != "$HTTP_PROXY_PORT" ]; then
+    echo 'MIXED_PROXY_PORT and HTTP_PROXY_PORT must match when both are set.' >&2; return 1
+  fi
+  mixed_port=${MIXED_PROXY_PORT:-${HTTP_PROXY_PORT:-}}
+  [ -n "$mixed_port" ] || return 0
+  case "$mixed_port" in
+    *[!0-9]*|0*) echo 'MIXED_PROXY_PORT (or HTTP_PROXY_PORT) must be a decimal port between 1 and 65535, without leading zeroes.' >&2; return 1 ;;
+  esac
+  [ "${#mixed_port}" -le 5 ] && [ "$mixed_port" -le 65535 ] || { echo 'MIXED_PROXY_PORT (or HTTP_PROXY_PORT) must be between 1 and 65535.' >&2; return 1; }
+  cat > /run/uri-proxy/mixed-proxy.json <<EOF
+{"log":{"loglevel":"warning"},"inbounds":[{"listen":"0.0.0.0","port":$mixed_port,"protocol":"socks","settings":{"auth":"noauth","udp":false}}],"outbounds":[{"protocol":"freedom"}]}
+EOF
+  /usr/local/bin/xray run -test -config /run/uri-proxy/mixed-proxy.json >/dev/null || return 1
+  /usr/local/bin/xray run -config /run/uri-proxy/mixed-proxy.json > /run/uri-proxy/mixed-proxy.log 2>&1 &
+  mixed_proxy_pid=$!
+  sleep 1
+  kill -0 "$mixed_proxy_pid" 2>/dev/null || { echo 'Mixed proxy failed to start; see /run/uri-proxy/mixed-proxy.log.' >&2; return 1; }
+  echo "HTTP/SOCKS proxy enabled on port $mixed_port (no authentication; TCP only)."
+}
+
 start_editors() {
+  case "${VSCODE_DISABLED:-0}" in
+    1|true) echo 'VS Code web and tunnel services disabled.'; return 0 ;;
+    0|false|'') ;;
+    *) echo 'VSCODE_DISABLED must be 0 or 1.' >&2; return 1 ;;
+  esac
   [ "${DISABLE_EDITORS:-0}" != 1 ] || return 0
   case "${VSCODE_WEB_MODE:-off}" in
     off|'') ;;

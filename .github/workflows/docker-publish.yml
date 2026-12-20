@@ -42,6 +42,11 @@ jobs:
           PLATFORMS: linux/amd64,linux/arm64
         run: sh scripts/fetch-assets.sh
 
+      - name: Test IPv4-only startup
+        run: |
+          docker build -t claude-enclave-smoke:ci .
+          sh scripts/smoke-ipv4.sh claude-enclave-smoke:ci
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
         with:

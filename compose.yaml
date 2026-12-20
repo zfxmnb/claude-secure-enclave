@@ -3,6 +3,9 @@ services:
     image: zfxmnb/claude-secure-enclave:latest
     container_name: claude-secure-enclave
     restart: unless-stopped
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "1"
+      net.ipv6.conf.default.disable_ipv6: "1"
     cap_add:
       - NET_ADMIN
     devices:
@@ -10,15 +13,20 @@ services:
     ports:
       - "${SSH_BIND_ADDRESS:-127.0.0.1}:${SSH_HOST_PORT:-2222}:22"
       - "${VSCODE_BIND_ADDRESS:-127.0.0.1}:${VSCODE_HOST_PORT:-8080}:8080"
+      # To expose the optional HTTP proxy on localhost, uncomment this line:
+      # - "127.0.0.1:${MIXED_PROXY_PORT:-${HTTP_PROXY_PORT:-8888}}:${MIXED_PROXY_PORT:-${HTTP_PROXY_PORT:-8888}}"
     environment:
       TZ: ${TZ:-America/Los_Angeles}
       LANG: ${LANG:-en_US.UTF-8}
       PROXY_URI: ${PROXY_URI:-}
       PROXY_BYPASS_DOMAINS: ${PROXY_BYPASS_DOMAINS:-}
       PROXY_BYPASS_CIDRS: ${PROXY_BYPASS_CIDRS:-}
+      HTTP_PROXY_PORT: ${HTTP_PROXY_PORT:-}
+      MIXED_PROXY_PORT: ${MIXED_PROXY_PORT:-}
       SSH_ENABLED: ${SSH_ENABLED:-0}
       SSH_AUTHORIZED_KEY: ${SSH_AUTHORIZED_KEY:-}
       VSCODE_WEB_MODE: ${VSCODE_WEB_MODE:-internal}
+      VSCODE_DISABLED: ${VSCODE_DISABLED:-0}
       VSCODE_PASSWORD: ${VSCODE_PASSWORD:-}
       VSCODE_CONNECTION_TOKEN: ${VSCODE_CONNECTION_TOKEN:-}
       VSCODE_TUNNEL_ENABLED: ${VSCODE_TUNNEL_ENABLED:-0}

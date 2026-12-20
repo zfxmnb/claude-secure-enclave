@@ -49,8 +49,8 @@ func bypassRules(domains, networks string) ([]string, []string, error) {
    tag := strings.ToLower(strings.TrimPrefix(s, "geoip:"))
    if !geoTag.MatchString(tag) || strings.Contains(tag, "@") { return nil, nil, errors.New("invalid geoip category") }
    ns = append(ns, "geoip:" + tag)
-  } else if ip := net.ParseIP(s); ip != nil { ns = append(ns, ip.String())
-  } else if _, network, e := net.ParseCIDR(s); e == nil { ns = append(ns, network.String())
+  } else if ip := net.ParseIP(s); ip != nil { if ip.To4() == nil { return nil, nil, errors.New("IPv6 bypass addresses are not supported") }; ns = append(ns, ip.String())
+  } else if _, network, e := net.ParseCIDR(s); e == nil { if network.IP.To4() == nil { return nil, nil, errors.New("IPv6 bypass networks are not supported") }; ns = append(ns, network.String())
   } else { return nil, nil, fmt.Errorf("invalid bypass IP/CIDR or geoip category") }
   if len(ns) > 256 { return nil, nil, errors.New("too many bypass networks") }
  }

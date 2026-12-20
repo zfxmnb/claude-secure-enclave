@@ -4,6 +4,17 @@ umask 077
 mkdir -p /run/uri-proxy
 rm -f /run/uri-proxy/ready
 . /usr/local/bin/enclave-services
+# Docker exposes these sysctls as read-only inside the container. Refuse to
+# start unless IPv6 is disabled for existing and newly created interfaces.
+if [ -d /proc/sys/net/ipv6/conf ]; then
+  for setting in /proc/sys/net/ipv6/conf/*/disable_ipv6; do
+    [ -f "$setting" ] || continue
+    if [ "$(cat "$setting")" != 1 ]; then
+      echo 'IPv6 must be disabled at container creation: add --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1.' >&2
+      exit 2
+    fi
+  done
+fi
 timezone=${TZ:-America/Los_Angeles}
 case "$timezone" in
   /*|*..*|*[!a-zA-Z0-9_+./-]*) echo 'TZ must be a valid IANA time zone name.' >&2; exit 2 ;;
@@ -30,6 +41,7 @@ if [ -z "${PROXY_URI:-}" ]; then
   echo 'PROXY_URI is empty; using Docker default networking.'
   rm -f /run/uri-proxy/xray.json
   start_sshd
+  start_mixed_proxy
   start_editors
   touch /run/uri-proxy/ready
   /usr/local/bin/update-geodata > /run/uri-proxy/geodata-update.log 2>&1 &
@@ -42,31 +54,23 @@ fi
 read -r server port < /run/uri-proxy/endpoint
 
 iptables -P OUTPUT DROP
-ip6tables -P OUTPUT DROP
+if [ -d /proc/sys/net/ipv6/conf ]; then ip6tables -P OUTPUT DROP; fi
 iptables -A OUTPUT -d 127.0.0.11/32 -j REJECT
 iptables -A OUTPUT -o lo -j ACCEPT
-ip6tables -A OUTPUT -o lo -j ACCEPT
 iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-ip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A OUTPUT -o sb-tun -j ACCEPT
-ip6tables -A OUTPUT -o sb-tun -j ACCEPT
 iptables -A OUTPUT -d "$server" -p tcp --dport "$port" -j ACCEPT
 iptables -A OUTPUT -d "$server" -p udp --dport "$port" -j ACCEPT
 if [ -f /run/uri-proxy/bypass-enabled ]; then
   iptables -A OUTPUT -m mark --mark 254 -j ACCEPT
-  ip6tables -A OUTPUT -m mark --mark 254 -j ACCEPT
   ip rule add priority 99 fwmark 254 lookup main
-  ip -6 rule add priority 99 fwmark 254 lookup main
 fi
 
 # Xray's marked outbound sockets use the bridge, all other new external
 # connections use the TUN table. Connected LAN routes remain for replies.
 ip rule add priority 100 fwmark 255 lookup main
-ip -6 rule add priority 100 fwmark 255 lookup main
 ip rule add priority 101 lookup main suppress_prefixlength 0
-ip -6 rule add priority 101 lookup main suppress_prefixlength 0
 ip rule add priority 102 lookup 2022
-ip -6 rule add priority 102 lookup 2022
 
 start_proxy() {
   /usr/local/bin/xray run -config /run/uri-proxy/xray.json >> /run/uri-proxy/xray.log 2>&1 &
@@ -77,11 +81,12 @@ start_proxy() {
     count=$((count + 1)); [ "$count" -lt 30 ] || { kill "$proxy_pid" || true; return 1; }
     sleep 1
   done
+  if [ -d /proc/sys/net/ipv6/conf ] && [ "$(cat /proc/sys/net/ipv6/conf/sb-tun/disable_ipv6)" != 1 ]; then
+    echo 'IPv6 must remain disabled on sb-tun.' >&2; return 1
+  fi
   ip addr add 172.30.254.1/30 dev sb-tun || return 1
-  ip -6 addr add fd00:7a2c:9d40::1/126 dev sb-tun || return 1
   ip link set sb-tun up || return 1
   ip route replace default dev sb-tun table 2022 || return 1
-  ip -6 route replace default dev sb-tun table 2022 || return 1
   kill -0 "$proxy_pid"
 }
 stop_proxy() { kill "$proxy_pid" 2>/dev/null || true; wait "$proxy_pid" 2>/dev/null || true; }
@@ -91,6 +96,7 @@ printf 'nameserver 1.1.1.1\noptions timeout:10 attempts:2\n' > /etc/resolv.conf
 kill -0 "$proxy_pid"
 echo 'Xray routing enabled; direct outbound traffic is blocked.'
 start_sshd
+start_mixed_proxy
 start_editors
 touch /run/uri-proxy/ready
 

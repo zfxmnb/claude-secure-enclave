@@ -5,6 +5,9 @@ services:
     image: zfxmnb/claude-secure-enclave:latest
     container_name: claude-secure-enclave
     restart: unless-stopped
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "1"
+      net.ipv6.conf.default.disable_ipv6: "1"
     cap_add:
       - NET_ADMIN
     devices:
@@ -14,13 +17,18 @@ services:
       - "${VSCODE_BIND_ADDRESS:-0.0.0.0}:${VSCODE_HOST_PORT:-8080}:8080"
       # SSH is disabled by default and this port is loopback-only.
       - "${SSH_BIND_ADDRESS:-127.0.0.1}:${SSH_HOST_PORT:-2222}:22"
+      # Optional HTTP proxy; restrict access before binding it to the LAN:
+      # - "127.0.0.1:${MIXED_PROXY_PORT:-${HTTP_PROXY_PORT:-8888}}:${MIXED_PROXY_PORT:-${HTTP_PROXY_PORT:-8888}}"
     environment:
       TZ: ${TZ:-America/Los_Angeles}
       LANG: ${LANG:-en_US.UTF-8}
       VSCODE_WEB_MODE: internal
+      VSCODE_DISABLED: ${VSCODE_DISABLED:-0}
       VSCODE_PASSWORD: ${VSCODE_PASSWORD:-}
       VSCODE_CONNECTION_TOKEN: ${VSCODE_CONNECTION_TOKEN:-}
       PROXY_URI: ${PROXY_URI:-}
+      HTTP_PROXY_PORT: ${HTTP_PROXY_PORT:-}
+      MIXED_PROXY_PORT: ${MIXED_PROXY_PORT:-}
       PROXY_BYPASS_DOMAINS: ${PROXY_BYPASS_DOMAINS:-}
       PROXY_BYPASS_CIDRS: ${PROXY_BYPASS_CIDRS:-}
       SSH_ENABLED: ${SSH_ENABLED:-0}

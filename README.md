@@ -1,10 +1,48 @@
 # Claude Secure Enclave
 
-A reusable container environment for running AI coding agents with a consistent set of tools, network controls, and persistent workspace storage. It is intended as a practical **golden environment** for agent work: Debian, Claude Code, Xray, SSH, and an optional password-protected VS Code web interface are configured together.
+A reusable Debian workspace for Claude Code. Open VS Code in your browser, use the Claude Code extension or integrated terminal, and keep the agent’s tools and workspace in a container with optional Xray routing. The same image can also run as a standalone HTTP/SOCKS proxy.
 
 This is a Docker container, not a virtual machine or a security boundary against a malicious root process. Review the [security limitations](#security-and-limitations) before granting an agent access to sensitive files or credentials.
 
 **Image:** `zfxmnb/claude-secure-enclave:latest` · **Architectures:** `linux/amd64`, `linux/arm64` · [中文说明](README.zh-CN.md)
+
+## Features
+
+- **Claude workspace:** Claude Code CLI is included. Install the Claude Code extension in VS Code and choose the extension or terminal for your work.
+- **Web editor:** VS Code Server can be accessed through an HTTPS gateway or a GitHub-authenticated tunnel.
+- **Controlled networking:** an optional `PROXY_URI` configures Xray routing, DNS, bypass rules, and a fail-closed firewall for non-bypass traffic.
+- **Mixed proxy:** an optional TCP port accepts HTTP, HTTPS CONNECT, and SOCKS clients on one port; it can run with or without the editor and upstream proxy.
+- **Persistent workspace:** mount only the directory needed for a task, plus an optional `/root` volume for settings.
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Use cases](#use-cases)
+- [Complete configuration](#complete-configuration)
+- [Configuration examples](#configuration-examples)
+- [Environment variables](#environment-variables)
+- [Security and limitations](#security-and-limitations)
+- [Build and publish](#build-and-publish)
+
+> This image requires IPv6 to be disabled in the container network namespace. The supplied Compose files and `docker run` examples configure both IPv6 sysctls. The entrypoint refuses to start if any interface still has IPv6 enabled. The container and Mixed proxy cannot reach IPv6-only destinations. This does not disable IPv6 on the host; do not use host networking. Existing containers must be recreated with the sysctls.
+
+## How the components fit together
+
+The image includes the Claude Code **CLI**, VS Code CLI, and Xray. VS Code extensions are installed separately. `/root` holds user configuration; `/root/shared` is a separately mounted workspace.
+
+| Use case | Settings | How to use it |
+| --- | --- | --- |
+| Claude CLI | Supply model credentials or sign in when prompted; `PROXY_URI` is optional | Run `docker exec -it claude-secure-enclave claude`, or run `claude` in the VS Code terminal. |
+| VS Code web + Claude extension | `VSCODE_WEB_MODE=internal`, `VSCODE_DISABLED=0` | Open the web editor, search Extensions for Anthropic's Claude Code extension, install it, and follow its sign-in prompts. The extension is not preinstalled. |
+| VS Code GitHub tunnel | `VSCODE_DISABLED=0`, `VSCODE_TUNNEL_ENABLED=1` | Authorize GitHub and connect using the `vscode.dev` link. The web gateway may also be enabled. |
+| Mixed proxy only | `MIXED_PROXY_PORT=8888`, `VSCODE_DISABLED=1`, and a published port | Clients use HTTP or SOCKS5 to access the container network without starting VS Code. |
+| Upstream proxy + Mixed | Set both `PROXY_URI` and `MIXED_PROXY_PORT` | Container and Mixed-client traffic follow container proxy and bypass rules. Without an upstream URI, Docker networking is used. |
+
+A typical workspace flow is: browser → VS Code Server → Claude Code extension or integrated terminal → container network → optional Xray upstream. Workspace files and tools used by a container-side extension or terminal are in the container and its mounts. This setup reduces routine access to unmounted host files, but the agent can read and change anything it can access inside the container, including mounted files and credentials.
+
+`PROXY_URI` configures the container's **outbound upstream**; `MIXED_PROXY_PORT` enables an **inbound client proxy**. They are independent. Web extension support depends on the extension, VS Code Server, and browser: workspace extensions can run in the container, while pure UI extensions may be limited on the web. Extension login, execution location, and settings can differ from the CLI; check the extension's instructions instead of assuming all extensions inherit the same model settings. See [Claude Code](https://code.claude.com/docs/en/overview) and [VS Code Server extension limitations](https://code.visualstudio.com/docs/remote/vscode-server/).
+
+> `MIXED_PROXY_PORT`, `VSCODE_DISABLED`, and mandatory IPv6 disablement require an image version containing these features. If Docker Hub `latest` does not contain them yet, build locally as described below and substitute the local tag in the examples.
 
 ## Quick start
 
@@ -16,6 +54,7 @@ export VSCODE_PASSWORD='replace-with-a-strong-password'
 
 docker run -d --name claude-secure-enclave --restart unless-stopped \
   --cap-add NET_ADMIN --device /dev/net/tun \
+  --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1 \
   -p 127.0.0.1:8080:8080 \
   -v enclave-home:/root \
   --mount "type=bind,source=$HOME/agent-workspace,target=/root/shared" \
@@ -40,6 +79,82 @@ docker exec claude-secure-enclave cat /root/.config/enclave/vscode-connection-to
 Treat the token as a password: it grants access to the root workspace and can appear in browser history. Alternatively, set `VSCODE_CONNECTION_TOKEN` to a long, random value of at least 32 ASCII letters, digits, or hyphens. When `VSCODE_PASSWORD` is set, the gateway uses that password instead.
 
 The web gateway defaults to English to avoid an upstream `serve-web` localization issue. It does not install a Chinese language pack. Existing browser settings or extensions stored in the persistent volume are retained; uninstall the language pack from VS Code if it was previously installed and is not wanted.
+
+## Use cases
+
+### Claude Code in VS Code with an optional upstream proxy
+
+1. Start the [quick-start container](#quick-start), or use the [complete configuration](#complete-configuration) to add `PROXY_URI` and your model provider settings. Setting `PROXY_URI` is optional; an empty value uses Docker networking.
+2. Open the HTTPS editor, open `/root/shared`, and install **Claude Code** by Anthropic from the Extensions view. The extension is not bundled. Choose the container/remote installation when offered, then follow its sign-in or provider setup.
+3. Use Claude through the extension's interface, or open the VS Code integrated terminal and run `claude`. Both workflows can work on the mounted workspace. Confirm the extension runs in the intended environment and check its provider settings separately; extension and CLI versions, credentials, and settings may differ.
+
+VS Code Server and extensions may need network access for their first download. Browser and extension compatibility varies; see [Claude Code](https://code.claude.com/docs/en/overview) and [VS Code Server](https://code.visualstudio.com/docs/remote/vscode-server/).
+
+### Standalone Mixed proxy
+
+This separate container does not start VS Code. It listens on container port `8888`, published on local host port `8890` so it can coexist with the full example. Fill `PROXY_URI` to use an upstream, or leave it empty for Docker networking:
+
+```sh
+export PROXY_URI='' # optional: provider URI
+docker run -d --name enclave-proxy --restart unless-stopped \
+  --cap-add NET_ADMIN --device /dev/net/tun \
+  --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1 \
+  -p 127.0.0.1:8890:8888 \
+  -e PROXY_URI -e MIXED_PROXY_PORT=8888 -e VSCODE_DISABLED=1 \
+  zfxmnb/claude-secure-enclave:latest
+
+curl -x http://127.0.0.1:8890 https://example.com
+curl -x socks5h://127.0.0.1:8890 https://example.com
+```
+
+`socks5h` asks the proxy to resolve the destination hostname. The proxy only carries traffic configured to use it, and SOCKS UDP is disabled. It has no authentication or transport encryption: keep the port local or restrict a trusted LAN with a firewall; never expose it to the internet. See [proxy and routing](#proxy-and-routing) for bypass and DNS limits.
+
+## Complete configuration
+
+This Linux example configures web access, Mixed proxy, optional upstream, model settings, and SSH. Replace the web password. Leave the upstream empty for Docker networking. Set at most one model credential; if both are empty, sign in to Claude when prompted. Tunnel and SSH are off by default. For Windows, see the complete PowerShell example in the [Chinese README](README.zh-CN.md).
+
+```sh
+mkdir -p "$HOME/agent-workspace"
+umask 077
+cat > enclave.env <<'EOF'
+TZ=America/Los_Angeles
+LANG=en_US.UTF-8
+PROXY_URI=
+PROXY_BYPASS_DOMAINS=
+PROXY_BYPASS_CIDRS=
+MIXED_PROXY_PORT=8888
+VSCODE_DISABLED=0
+VSCODE_WEB_MODE=internal
+VSCODE_PASSWORD=replace-with-a-strong-password
+VSCODE_CONNECTION_TOKEN=
+VSCODE_TUNNEL_ENABLED=0
+VSCODE_TUNNEL_NAME=claude-enclave
+SSH_ENABLED=0
+SSH_AUTHORIZED_KEY=
+ANTHROPIC_BASE_URL=
+ANTHROPIC_AUTH_TOKEN=
+ANTHROPIC_API_KEY=
+ANTHROPIC_MODEL=
+ANTHROPIC_DEFAULT_OPUS_MODEL=
+ANTHROPIC_DEFAULT_SONNET_MODEL=
+ANTHROPIC_DEFAULT_HAIKU_MODEL=
+CLAUDE_CODE_SUBAGENT_MODEL=
+CLAUDE_CODE_EFFORT_LEVEL=
+CLAUDE_CODE_AUTO_COMPACT_WINDOW=
+EOF
+
+docker run -d --name claude-secure-enclave --restart unless-stopped \
+  --cap-add NET_ADMIN --device /dev/net/tun \
+  --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1 \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:8888:8888 -p 127.0.0.1:2222:22 \
+  -v enclave-home:/root \
+  --mount "type=bind,source=$HOME/agent-workspace,target=/root/shared" \
+  --env-file enclave.env zfxmnb/claude-secure-enclave:latest
+```
+
+Open `https://127.0.0.1:8080` as `vscode`; verify the self-signed certificate. The Mixed endpoints are `http://127.0.0.1:8888` and `socks5h://127.0.0.1:8888`. Bindings are local only. For LAN access, bind to the intended host address and restrict access with a firewall. Mixed is unauthenticated and unencrypted; never publish it to the internet. If you change its port, change both sides of its `-p` mapping; to disable it, leave the variable empty and remove that mapping. Environment, port, or mount changes require **recreating** the container, not just restarting it. Retain `enclave-home` and the workspace to keep data. If the container name is already in use, handle the existing container before running this command. Protect and never commit `enclave.env`.
+
+For a first GitHub tunnel login, run `docker exec -it claude-secure-enclave code tunnel user login --provider github` and complete authorization. With `VSCODE_TUNNEL_ENABLED=1` configured, restart the container and inspect `docker exec claude-secure-enclave cat /run/uri-proxy/vscode-tunnel.log` for its status and link. `VSCODE_DISABLED=1` overrides both the web and automatic tunnel settings.
 
 ## Configuration examples
 
@@ -69,13 +184,21 @@ docker compose up -d --force-recreate
 
 Without `PROXY_URI`, the container uses the default Docker network. With it, Xray sends ordinary traffic through the proxy; matching bypass rules use direct connections, and the firewall blocks non-bypass traffic if the proxy fails. Supported URI formats include common VLESS, VMess, Trojan, and Shadowsocks configurations, with selected TCP, WebSocket, gRPC, TLS/Reality, and VLESS XHTTP/TLS parameters. Unsupported parameters are rejected; not every provider URI is supported.
 
-Domain rules are comma-separated and accept a domain suffix, `domain:`, `full:`, `geosite:`, `keyword:`, or `regexp:`. Regex rules cannot contain commas. IP rules accept IP addresses, CIDRs, and `geoip:` categories. The standard GeoSite dataset includes `geosite:cn` and other common categories; expanded-only categories are not included. GeoIP uses the full dataset.
+Domain rules are comma-separated and accept a domain suffix, `domain:`, `full:`, `geosite:`, `keyword:`, or `regexp:`. Regex rules cannot contain commas. IP rules accept IPv4 addresses, IPv4 CIDRs, and `geoip:` categories; IPv6 addresses and CIDRs are rejected. The standard GeoSite dataset includes `geosite:cn` and other common categories; expanded-only categories are not included. GeoIP uses the full dataset.
 
 Domain rules rely on recognizable HTTP/TLS/QUIC metadata; encrypted or absent domain information and direct IP connections may not match. Docker/LAN connected subnets are not guaranteed to follow GeoIP bypass rules. DNS uses DoH through the proxy, so new DNS lookups can fail during an outage even for bypassed domains. Before the firewall is enabled, the proxy server hostname is resolved using Docker's default DNS. Rule data is checked in the background at every container start; failed downloads retain the previous data. Changed, validated data briefly reloads Xray.
 
 ```sh
 docker exec claude-secure-enclave cat /run/uri-proxy/geodata-update.log
 ```
+
+### Optional HTTP and SOCKS proxy
+
+Set `MIXED_PROXY_PORT` to a port from 1 to 65535 to start an unauthenticated HTTP/HTTPS CONNECT and SOCKS4/4a/5 proxy on the same TCP port. Leave it empty to disable it. `HTTP_PROXY_PORT` remains supported as a legacy alias; if both are set, their values must match. Proxy requests use the container's network: `PROXY_URI` and bypass rules apply when configured; otherwise Docker's normal network is used. SOCKS UDP is disabled.
+
+For example, when creating a container add `-e MIXED_PROXY_PORT=8888 -p 127.0.0.1:8888:8888`, then use `curl -x http://127.0.0.1:8888 https://example.com` or `curl -x socks5h://127.0.0.1:8888 https://example.com`. With Compose, set `MIXED_PROXY_PORT=8888`, uncomment the proxy port mapping, and recreate the container. For LAN access, bind the host port to an appropriate LAN address and restrict clients with the host firewall. **The proxy has no authentication and is not encrypted: never expose it to the internet or an untrusted network.**
+
+Set `VSCODE_DISABLED=1` to prevent both VS Code web and tunnel services from starting, regardless of `VSCODE_PASSWORD`, `VSCODE_WEB_MODE`, and `VSCODE_TUNNEL_ENABLED`.
 
 ### Model provider
 
@@ -135,9 +258,12 @@ The example uses bind mounts for both `/root` and `/root/shared`, so those NAS p
 | `PROXY_URI` | Proxy share URI; empty means default Docker networking. |
 | `PROXY_BYPASS_DOMAINS` | Comma-separated domain rules to route directly. |
 | `PROXY_BYPASS_CIDRS` | Comma-separated IP, CIDR, or GeoIP rules to route directly. |
+| `MIXED_PROXY_PORT` | Optional unauthenticated HTTP/HTTPS CONNECT and SOCKS proxy TCP port; empty disables it unless the legacy alias is set. |
+| `HTTP_PROXY_PORT` | Legacy alias of `MIXED_PROXY_PORT`; if both are set, their values must match. Publish the port separately and restrict access. |
 | `SSH_ENABLED` | `1` enables SSH; default `0`. |
 | `SSH_AUTHORIZED_KEY` | Required SSH client public key when SSH is enabled. Never put a private key here. |
 | `VSCODE_WEB_MODE` | `off` (image default), `internal` (HTTPS with password or connection token), or `external` (token-protected HTTP backend for an existing reverse proxy). Do not expose `external` mode directly. |
+| `VSCODE_DISABLED` | `1` disables both VS Code web and tunnel services regardless of other VS Code settings; default `0`. |
 | `VSCODE_PASSWORD` | Optional for `internal`; when set, enables HTTP Basic authentication with username `vscode`. |
 | `VSCODE_CONNECTION_TOKEN` | Optional token for `internal` when the password is empty; a random persistent token is generated if unset. |
 | `VSCODE_TUNNEL_ENABLED` | `1` starts a VS Code tunnel; default `0`. Authentication is completed by the user. |

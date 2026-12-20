@@ -27,7 +27,19 @@ Visit `https://127.0.0.1:8080`. The username is `vscode`; the password is the va
 
 By default this example uses Docker's normal network. To allow trusted LAN clients, bind the web port to a suitable host address instead of `127.0.0.1` and configure the host firewall. Avoid exposing the web or SSH port directly to the internet.
 
-Alternatively, clone this repository, set the desired environment variables, and run `docker compose up -d`. The included [compose.yaml](compose.yaml) binds the web and SSH ports to localhost by default. Compose requires `VSCODE_PASSWORD`; set `VSCODE_BIND_ADDRESS=0.0.0.0` only when LAN access is intended. After changing environment variables, recreate the container with `docker compose up -d --force-recreate`.
+Alternatively, clone this repository, set the desired environment variables, and run `docker compose up -d`. The included [compose.yaml](compose.yaml) binds the web and SSH ports to localhost by default. Set `VSCODE_BIND_ADDRESS=0.0.0.0` only when LAN access is intended. After changing environment variables, recreate the container with `docker compose up -d --force-recreate`.
+
+### Start without a web password
+
+If `VSCODE_PASSWORD` is empty, the HTTPS gateway starts without HTTP Basic authentication, but VS Code requires a connection token. The token is generated automatically and persists in the `/root` volume. Read it locally and open `https://HOST:8080/?tkn=YOUR_TOKEN`:
+
+```sh
+docker exec claude-secure-enclave cat /root/.config/enclave/vscode-connection-token
+```
+
+Treat the token as a password: it grants access to the root workspace and can appear in browser history. Alternatively, set `VSCODE_CONNECTION_TOKEN` to a long, random value of at least 32 ASCII letters, digits, or hyphens. When `VSCODE_PASSWORD` is set, the gateway uses that password instead.
+
+The web gateway defaults to English to avoid an upstream `serve-web` localization issue. It does not install a Chinese language pack. Existing browser settings or extensions stored in the persistent volume are retained; uninstall the language pack from VS Code if it was previously installed and is not wanted.
 
 ## Configuration examples
 
@@ -109,7 +121,7 @@ Use an **x86-64 or ARM64 NAS** with DSM Container Manager and a working `/dev/ne
 
 1. Create `/volume1/docker/claude-enclave/home` and `/volume1/docker/claude-enclave/shared` using File Station or an administrator account.
 2. In Container Manager, create a **Project** and load or paste [examples/synology-compose.yaml](examples/synology-compose.yaml). Adjust the volume paths and port binding for your NAS.
-3. Supply a strong `VSCODE_PASSWORD` and any optional `PROXY_URI`, model, SSH, and `TZ` values through the project's environment settings or a protected `.env` file alongside the Compose file. Do not commit that file. The example binds the web port to all NAS interfaces for LAN use; restrict it with the DSM firewall and use only trusted networks.
+3. Supply a strong `VSCODE_PASSWORD` (recommended), or leave it empty to use a connection token, along with any optional `PROXY_URI`, model, SSH, and `TZ` values through the project's environment settings or a protected `.env` file alongside the Compose file. Do not commit that file. The example binds the web port to all NAS interfaces for LAN use; restrict it with the DSM firewall and use only trusted networks.
 4. Start the project, then open `https://NAS_IP:8080`. First startup may take several minutes. SSH is disabled until a public key is provided.
 
 The example uses bind mounts for both `/root` and `/root/shared`, so those NAS paths contain agent settings, credentials, SSH host keys, and workspace files. Back them up and restrict access. A publicly trusted certificate or trusted private PKI is preferable to bypassing certificate warnings. See [Synology's Project documentation](https://kb.synology.com/en-global/DSM/help/ContainerManager/docker_project).
@@ -125,8 +137,9 @@ The example uses bind mounts for both `/root` and `/root/shared`, so those NAS p
 | `PROXY_BYPASS_CIDRS` | Comma-separated IP, CIDR, or GeoIP rules to route directly. |
 | `SSH_ENABLED` | `1` enables SSH; default `0`. |
 | `SSH_AUTHORIZED_KEY` | Required SSH client public key when SSH is enabled. Never put a private key here. |
-| `VSCODE_WEB_MODE` | `off` (image default), `internal` (HTTPS + password), or `external` (token-protected HTTP backend for an existing reverse proxy). Do not expose `external` mode directly. |
-| `VSCODE_PASSWORD` | Required for `internal`; username is `vscode`. |
+| `VSCODE_WEB_MODE` | `off` (image default), `internal` (HTTPS with password or connection token), or `external` (token-protected HTTP backend for an existing reverse proxy). Do not expose `external` mode directly. |
+| `VSCODE_PASSWORD` | Optional for `internal`; when set, enables HTTP Basic authentication with username `vscode`. |
+| `VSCODE_CONNECTION_TOKEN` | Optional token for `internal` when the password is empty; a random persistent token is generated if unset. |
 | `VSCODE_TUNNEL_ENABLED` | `1` starts a VS Code tunnel; default `0`. Authentication is completed by the user. |
 | `VSCODE_TUNNEL_NAME` | Tunnel name; default `debian-claude`. |
 | `ANTHROPIC_BASE_URL` | Official or compatible model provider API endpoint. |
@@ -144,7 +157,7 @@ The example uses bind mounts for both `/root` and `/root/shared`, so those NAS p
 - The agent runs as root with `NET_ADMIN`. Its code can change firewall rules or read/write mounted workspace files; the kill switch primarily prevents accidental leaks and is not protection against hostile root processes.
 - Do not mount the Docker socket or an entire host disk. A persistent `/root` volume contains settings and potentially sensitive credentials. Limit who can access Docker, the NAS share, and backups.
 - Image metadata and standard credential locations were checked for the previous publisher's credentials; every deployment must still protect its own keys. Rotate credentials if exposure is suspected.
-- The VS Code `internal` gateway uses HTTP Basic authentication over HTTPS and a loopback-only backend. `external` mode relies on VS Code's connection token and a separately secured gateway.
+- The VS Code `internal` gateway uses HTTPS and a loopback-only backend. It uses HTTP Basic authentication when a password is set, or a VS Code connection token otherwise. `external` mode relies on VS Code's connection token and a separately secured gateway.
 - Native Claude Code does not require Node.js or Python. They are not included as system runtimes. On the tested Debian base, adding Python 3.11 increased the image by about 50 MB; adding Debian Node.js 18 and npm afterward increased it by about another 323 MB. Node.js 18 is upstream end-of-life; use a supported release in a derived image if needed. VS Code Server downloads its own internal runtime on first use.
 - Claude Code and VS Code are third-party software with their own licensing and account terms. This project is not affiliated with or endorsed by Anthropic, Microsoft, or Xray. Enabling VS Code Server or a tunnel accepts the applicable VS Code Server license terms. See [Claude Code legal terms](https://code.claude.com/docs/en/legal-and-compliance) and [VS Code Server](https://code.visualstudio.com/docs/remote/vscode-server/).
 

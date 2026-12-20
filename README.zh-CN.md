@@ -27,7 +27,19 @@ docker run -d --name claude-secure-enclave --restart unless-stopped `
 
 上面的命令没有设置代理，容器使用 Docker 默认网络。要让可信局域网设备访问，可把 `-p 127.0.0.1:8080:8080` 改为 `-p 8080:8080`，并按需要配置 Windows 防火墙。不要将网页或 SSH 端口直接暴露到公网。
 
-也可以使用 [GitHub 源码目录](https://github.com/zfxmnb/claude-secure-enclave)中的 `compose.yaml`，在同一目录设置环境变量后运行 `docker compose up -d`。Compose 默认要求 `VSCODE_PASSWORD`，并将 SSH 和网页端口绑定到本机；`VSCODE_BIND_ADDRESS=0.0.0.0` 可按需启用局域网访问。更改环境变量后需重新创建容器：`docker compose up -d --force-recreate`。
+也可以使用 [GitHub 源码目录](https://github.com/zfxmnb/claude-secure-enclave)中的 `compose.yaml`，在同一目录设置环境变量后运行 `docker compose up -d`。Compose 默认将 SSH 和网页端口绑定到本机；`VSCODE_BIND_ADDRESS=0.0.0.0` 可按需启用局域网访问。更改环境变量后需重新创建容器：`docker compose up -d --force-recreate`。
+
+### 不设置网页密码
+
+`VSCODE_PASSWORD` 留空时服务仍会启动，并使用 VS Code 连接令牌保护访问。令牌会自动生成并保存在 `/root` 持久卷中，可在宿主机上读取：
+
+```powershell
+docker exec claude-secure-enclave cat /root/.config/enclave/vscode-connection-token
+```
+
+然后访问 `https://主机地址:8080/?tkn=令牌`。令牌等同于密码，可能出现在浏览器历史中，请妥善保管。也可设置 `VSCODE_CONNECTION_TOKEN` 指定至少 32 位的字母、数字或连字符令牌；设置 `VSCODE_PASSWORD` 时则使用网页密码认证。
+
+网页入口默认选择英文，避免 `serve-web` 的本地化错位问题，镜像不会主动安装中文语言包。已有持久卷或浏览器中安装过的扩展会保留；如不需要，可在 VS Code 扩展界面卸载中文语言包。
 
 ### 时区示例
 
@@ -94,8 +106,9 @@ ssh -p 2222 root@127.0.0.1
 | `SSH_ENABLED` | `1` 启动 SSH；默认 `0`。 |
 | `SSH_AUTHORIZED_KEY` | SSH 客户端公钥；启用 SSH 时必填。切勿放入私钥。 |
 | `SSH_BIND_ADDRESS`、`SSH_HOST_PORT` | Compose 发布 SSH 端口的宿主机地址与端口；默认 `127.0.0.1`、`2222`。 |
-| `VSCODE_WEB_MODE` | `off`（镜像默认）不启动网页；`internal` 启动内置 HTTPS 密码网关；`external` 启动带 VS Code 原生连接令牌的 HTTP 后端，供已有反向代理使用，切勿直接公开。 |
-| `VSCODE_PASSWORD` | `internal` 模式必填，用户名固定为 `vscode`。该模式中 VS Code 后端仅监听容器回环地址，使用网关密码保护。 |
+| `VSCODE_WEB_MODE` | `off`（镜像默认）不启动网页；`internal` 启动 HTTPS 网关并使用密码或连接令牌；`external` 启动带 VS Code 原生连接令牌的 HTTP 后端，供已有反向代理使用，切勿直接公开。 |
+| `VSCODE_PASSWORD` | `internal` 模式可选；设置时使用网页密码认证，用户名固定为 `vscode`。 |
+| `VSCODE_CONNECTION_TOKEN` | 未设置网页密码时可指定连接令牌；留空则自动生成并持久化。 |
 | `VSCODE_BIND_ADDRESS`、`VSCODE_HOST_PORT` | Compose 发布 HTTPS 端口的宿主机地址与端口；默认 `127.0.0.1`、`8080`。 |
 | `VSCODE_TUNNEL_ENABLED`、`VSCODE_TUNNEL_NAME` | 前者为 `1` 时启动 VS Code 隧道，默认关闭；登录需要用户自行完成。 |
 | `TZ`、`LANG` | 时区和语言，默认 `America/Los_Angeles`、`en_US.UTF-8`；它们不改变实际所在地或保证服务地区合规。 |
@@ -116,7 +129,7 @@ ssh -p 2222 root@127.0.0.1
 
 1. 在 NAS 上创建 `/volume1/docker/claude-enclave/home` 和 `/volume1/docker/claude-enclave/shared`。
 2. 在 Container Manager 中创建项目，导入或粘贴 [群晖 Compose 示例](examples/synology-compose.yaml)，并按 NAS 的实际路径和端口修改。
-3. 通过项目环境设置或受保护的 `.env` 文件设置 `VSCODE_PASSWORD`，按需设置 `TZ`、`PROXY_URI`、模型和 SSH 公钥。示例默认允许局域网访问网页，请通过 DSM 防火墙限制访问范围。
+3. 通过项目环境设置或受保护的 `.env` 文件设置 `VSCODE_PASSWORD`（推荐），或留空并使用连接令牌；按需设置 `TZ`、`PROXY_URI`、模型和 SSH 公钥。示例默认允许局域网访问网页，请通过 DSM 防火墙限制访问范围。
 4. 启动项目，访问 `https://NAS_IP:8080`；首次下载 VS Code Server 可能需要几分钟。SSH 在提供公钥前不会启动。
 
 这两个目录包含 Agent 设置、可能的凭据、SSH 主机密钥和共享文件，请限制访问并备份。自签名证书会导致浏览器告警，应优先配置受信任证书。[群晖 Project 文档](https://kb.synology.com/en-global/DSM/help/ContainerManager/docker_project)

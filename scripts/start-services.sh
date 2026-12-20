@@ -41,23 +41,43 @@ start_editors() {
       /usr/local/bin/code serve-web --host 0.0.0.0 --port 8080 --default-folder /root/shared --accept-server-license-terms > /run/uri-proxy/vscode-web.log 2>&1 &
       ;;
     internal)
-      [ -n "${VSCODE_PASSWORD:-}" ] || { echo 'VSCODE_PASSWORD is required for internal web mode.' >&2; return 1; }
-      case "$VSCODE_PASSWORD" in *'
-'*|*''*) echo 'VSCODE_PASSWORD must be a single line.' >&2; return 1 ;; esac
-      [ "$(printf %s "$VSCODE_PASSWORD" | wc -c)" -le 256 ] || { echo 'VSCODE_PASSWORD exceeds 256 bytes.' >&2; return 1; }
       install -d -m 0700 /root/.config/enclave
       install -d -m 0755 /run/vscode-gateway
       if [ ! -s /root/.config/enclave/tls.key ] || [ ! -s /root/.config/enclave/tls.crt ]; then
         openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj '/CN=claude-secure-enclave' -keyout /root/.config/enclave/tls.key -out /root/.config/enclave/tls.crt >/dev/null 2>&1
         chmod 0600 /root/.config/enclave/tls.key
       fi
-      hash=$(printf '%s\n' "$VSCODE_PASSWORD" | openssl passwd -apr1 -stdin)
-      printf 'vscode:%s\n' "$hash" > /run/vscode-gateway/htpasswd
-      chmod 0644 /run/vscode-gateway/htpasswd
+      if [ -n "${VSCODE_PASSWORD:-}" ]; then
+        case "$VSCODE_PASSWORD" in *'
+'*|*"$(printf '\r')"*) echo 'VSCODE_PASSWORD must be a single line.' >&2; return 1 ;; esac
+        [ "$(printf %s "$VSCODE_PASSWORD" | wc -c)" -le 256 ] || { echo 'VSCODE_PASSWORD exceeds 256 bytes.' >&2; return 1; }
+        hash=$(printf '%s\n' "$VSCODE_PASSWORD" | openssl passwd -apr1 -stdin)
+        printf 'vscode:%s\n' "$hash" > /run/vscode-gateway/htpasswd
+        chmod 0644 /run/vscode-gateway/htpasswd
+        printf 'auth_basic "VS Code";\nauth_basic_user_file /run/vscode-gateway/htpasswd;\n' > /run/vscode-gateway/auth.conf
+        set -- --without-connection-token
+        echo 'VS Code HTTPS gateway enabled; username: vscode.'
+      else
+        token_file=/root/.config/enclave/vscode-connection-token
+        if [ -n "${VSCODE_CONNECTION_TOKEN:-}" ]; then
+          case "$VSCODE_CONNECTION_TOKEN" in *[!A-Za-z0-9-]*) echo 'VSCODE_CONNECTION_TOKEN must contain only letters, numbers or -.' >&2; return 1 ;; esac
+          [ "${#VSCODE_CONNECTION_TOKEN}" -ge 32 ] || { echo 'VSCODE_CONNECTION_TOKEN must contain at least 32 characters.' >&2; return 1; }
+          printf '%s' "$VSCODE_CONNECTION_TOKEN" > "$token_file.next"
+          chmod 0600 "$token_file.next"
+          mv -f "$token_file.next" "$token_file"
+        elif [ ! -s "$token_file" ]; then
+          random_token=$(openssl rand -hex 32) || return 1
+          random_token=$(printf '%s' "$random_token" | tr -d '\r\n')
+          [ "${#random_token}" -eq 64 ] || { echo 'Could not generate a connection token.' >&2; return 1; }
+          (umask 077; printf '%s' "$random_token" > "$token_file")
+        fi
+        printf 'auth_basic off;\n' > /run/vscode-gateway/auth.conf
+        set -- --connection-token-file "$token_file"
+        echo 'VS Code HTTPS gateway enabled with a connection token; read /root/.config/enclave/vscode-connection-token to connect.'
+      fi
       nginx -t -c /etc/enclave/nginx.conf >/dev/null 2>&1
-      /usr/local/bin/code serve-web --host 127.0.0.1 --port 8081 --without-connection-token --default-folder /root/shared --accept-server-license-terms > /run/uri-proxy/vscode-web.log 2>&1 &
+      /usr/local/bin/code serve-web --host 127.0.0.1 --port 8081 "$@" --default-folder /root/shared --accept-server-license-terms > /run/uri-proxy/vscode-web.log 2>&1 &
       nginx -c /etc/enclave/nginx.conf -g 'daemon off;' > /run/uri-proxy/nginx.log 2>&1 &
-      echo 'VS Code HTTPS gateway enabled; username: vscode.'
       ;;
     *) echo 'VSCODE_WEB_MODE must be off, internal or external.' >&2; return 1 ;;
   esac
